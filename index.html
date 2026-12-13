@@ -160,16 +160,6 @@
   .reply-area{width:100%;min-height:230px;font-size:.98rem;line-height:1.6}
   .note-area{width:100%;min-height:150px;font-family:var(--mono);font-size:.86rem;line-height:1.65}
 
-  /* learn strip */
-  .learn{margin-top:18px}
-  .learn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:16px}
-  .learn-item{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:16px}
-  .learn-item .n{font-family:var(--mono);color:var(--silver-dark);font-weight:600;font-size:.85rem}
-  .learn-item strong{display:block;margin:4px 0 5px;font-family:"Sora",sans-serif}
-  .learn-item p{margin:0;color:var(--muted);font-size:.92rem}
-  .next-steps{margin-top:16px;font-size:.96rem}
-  .next-steps li{margin:6px 0}
-  footer{max-width:1180px;margin:0 auto;padding:0 20px 34px;color:var(--muted);font-size:.88rem}
 </style>
 </head>
 <body>
@@ -202,8 +192,8 @@
         <label class="field"><span>Agent name</span>
           <input type="text" id="agentName" value="Gadgi" maxlength="24" autocomplete="off">
         </label>
-        <label class="field"><span>Your sign off</span>
-          <input type="text" id="signOff" value="Marta, IT Support" maxlength="48" autocomplete="off">
+        <label class="field"><span>Your name, IT Support</span>
+          <input type="text" id="signOff" value="" placeholder="Example: Alex, IT Support" maxlength="48" autocomplete="off">
         </label>
 
         <label class="field"><span>Reply tone</span></label>
@@ -342,26 +332,7 @@
     </section>
   </div>
 
-  <!-- ============ LEARN ============ -->
-  <section class="card learn" aria-label="What you built">
-    <h2>What you just built</h2>
-    <p class="hint">This is a real agent, made by you, with your rules. Every agent, simple or advanced, works in the same loop you just watched.</p>
-    <div class="learn-grid">
-      <div class="learn-item"><span class="n">READ</span><strong>It takes in information</strong><p>Your agent reads the ticket text, the sender, and the location, the same way a person reads a new ticket.</p></div>
-      <div class="learn-item"><span class="n">THINK</span><strong>It follows your rules</strong><p>Your urgent words, your escalation rules, and your tone decide the category and the priority. Change a rule and the thinking changes.</p></div>
-      <div class="learn-item"><span class="n">ACT</span><strong>It produces work</strong><p>The summary, the checklist, and the draft reply are actions. The agent did the first pass so you only review and approve.</p></div>
-      <div class="learn-item"><span class="n">CHECK</span><strong>It knows its limits</strong><p>Security risks and big outages get escalated to a person. A good agent never pretends it can handle everything.</p></div>
-    </div>
-    <h3 style="margin-top:22px;font-size:1.02rem">Grow it when you are ready</h3>
-    <ol class="next-steps">
-      <li><strong>Add memory.</strong> Save past tickets so your agent can say, this printer failed last month too.</li>
-      <li><strong>Add tools.</strong> Connect it to email, a ticket system, or a knowledge base so it can look things up and act.</li>
-      <li><strong>Add a smarter brain.</strong> Later, an AI model can replace the word matching, and your rules become its instructions. Python is one way to do that step, and it can wait until you want it.</li>
-    </ol>
-  </section>
 </main>
-
-<footer>Your rules and tickets stay on this page while you work. Download your agent rules to keep a copy that is yours.</footer>
 
 <script>
 (function(){
@@ -813,7 +784,7 @@
     return [
       "MY TICKET AGENT, GADGI",
       "Name: " + agent,
-      "Sign off: " + ($("signOff").value.trim() || "IT Support"),
+      "Your name: " + ($("signOff").value.trim() || "IT Support"),
       "Reply tone: " + config.tone,
       "Reply language: " + (config.lang === "es" ? "Spanish" : "English"),
       "Ask for missing details: " + (config.ask ? "yes" : "no"),
