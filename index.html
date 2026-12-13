@@ -100,6 +100,7 @@
   .sample small{color:var(--muted);font-size:.9rem}
   .sample:hover{border-color:var(--silver);background:var(--silver-bright)}
   .sample::after{content:"Tap to load this sample \2192";display:block;margin-top:10px;color:var(--silver-dark);font-weight:800;font-size:.92rem}
+  html[lang="es"] .sample::after{content:"Toca para cargar este ejemplo \2192"}
   .two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   @media (max-width:560px){ .two-col{grid-template-columns:1fr} }
 
@@ -203,8 +204,8 @@
           <button type="button" data-value="short" aria-pressed="false">Short and direct</button>
         </div>
 
-        <label class="field"><span>Reply language</span></label>
-        <div class="seg" id="langSeg" role="group" aria-label="Reply language">
+        <label class="field"><span>Language</span></label>
+        <div class="seg" id="langSeg" role="group" aria-label="Language">
           <button type="button" data-value="en" aria-pressed="true">English</button>
           <button type="button" data-value="es" aria-pressed="false">Español</button>
         </div>
@@ -351,53 +352,234 @@
   };
   var handled = 0;
   var lastResult = null;
+  var lastRun = null;
+  var loadedSample = null;
+  var lastGeneratedReply = "";
+  var running = false;
+
+  /* Pick the string for the language the user chose. The language
+     buttons switch the whole page, not only the drafted reply. */
+  function L(en, es){ return config.lang === "es" ? es : en; }
+  function statsText(){
+    if(config.lang === "es")
+      return handled + (handled === 1 ? " ticket atendido" : " tickets atendidos") + " en esta sesión";
+    return handled + (handled === 1 ? " ticket" : " tickets") + " handled this session";
+  }
+  function runBtnText(){
+    return handled ? L("Run my agent again", "Ejecutar mi agente de nuevo")
+                   : L("Run my agent", "Ejecutar mi agente");
+  }
 
   /* ---------------- sample tickets ---------------- */
   var samples = [
-    { title:"Locked out before a meeting", sub:"Password and account",
-      from:"Sarah from Accounting", where:"Office, room 204",
-      text:"Hi, I cannot log in to my laptop and I have a client meeting in 20 minutes. It keeps saying my password is incorrect even though I am sure I typed it right. Please help, this is urgent." },
-    { title:"WiFi down for the whole floor", sub:"Network outage",
-      from:"Mr. Lopez, Operations", where:"Second floor",
-      text:"The WiFi is down for everyone on the second floor since this morning. Nobody can connect and the whole team cannot work. We already restarted one laptop and it did not help." },
-    { title:"Printer jam again", sub:"Printer problem",
-      from:"Ana from the front desk", where:"Front desk",
-      text:"Hello, the printer near the front desk has a paper jam and shows error 13.20 on the screen. I opened the tray and removed the paper I could see, but the error is still there. No rush, we can use the other printer today." },
-    { title:"Suspicious email", sub:"Possible phishing",
-      from:"James from Sales", where:"Working from home",
-      text:"I received an email that says my account will be closed today unless I click a link and enter my password. It looks like it came from IT but the address looks strange. I did not click anything. What should I do?" }
+    { title:{ en:"Locked out before a meeting", es:"Bloqueada antes de una reunión" },
+      sub:{ en:"Password and account", es:"Contraseña y cuenta" },
+      from:{ en:"Sarah from Accounting", es:"Sarah de Contabilidad" },
+      where:{ en:"Office, room 204", es:"Oficina, sala 204" },
+      text:{ en:"Hi, I cannot log in to my laptop and I have a client meeting in 20 minutes. It keeps saying my password is incorrect even though I am sure I typed it right. Please help, this is urgent.",
+             es:"Hola, no puedo iniciar sesión en mi laptop y tengo una reunión con un cliente en 20 minutos. Sigue diciendo que mi contraseña es incorrecta aunque estoy segura de que la escribí bien. Por favor ayúdenme, esto es urgente." } },
+    { title:{ en:"WiFi down for the whole floor", es:"WiFi caído en todo el piso" },
+      sub:{ en:"Network outage", es:"Falla de red" },
+      from:{ en:"Mr. Lopez, Operations", es:"Sr. López, Operaciones" },
+      where:{ en:"Second floor", es:"Segundo piso" },
+      text:{ en:"The WiFi is down for everyone on the second floor since this morning. Nobody can connect and the whole team cannot work. We already restarted one laptop and it did not help.",
+             es:"El WiFi está caído para todas las personas del segundo piso desde esta mañana. Nadie puede conectarse y todo el equipo no puede trabajar. Ya reiniciamos una laptop y no ayudó." } },
+    { title:{ en:"Printer jam again", es:"Impresora atascada otra vez" },
+      sub:{ en:"Printer problem", es:"Problema de impresora" },
+      from:{ en:"Ana from the front desk", es:"Ana de la recepción" },
+      where:{ en:"Front desk", es:"Recepción" },
+      text:{ en:"Hello, the printer near the front desk has a paper jam and shows error 13.20 on the screen. I opened the tray and removed the paper I could see, but the error is still there. No rush, we can use the other printer today.",
+             es:"Hola, la impresora cerca de la recepción tiene un atasco de papel y muestra el error 13.20 en la pantalla. Abrí la bandeja y saqué el papel que pude ver, pero el error sigue ahí. Sin prisa, hoy podemos usar la otra impresora." } },
+    { title:{ en:"Suspicious email", es:"Correo sospechoso" },
+      sub:{ en:"Possible phishing", es:"Posible phishing" },
+      from:{ en:"James from Sales", es:"James de Ventas" },
+      where:{ en:"Working from home", es:"Trabajando desde casa" },
+      text:{ en:"I received an email that says my account will be closed today unless I click a link and enter my password. It looks like it came from IT but the address looks strange. I did not click anything. What should I do?",
+             es:"Recibí un correo que dice que mi cuenta se cerrará hoy si no hago clic en un enlace y escribo mi contraseña. Parece que vino de IT, pero la dirección se ve extraña. No hice clic en nada. ¿Qué debo hacer?" } }
   ];
 
-  var samplesBox = $("samples");
-  samples.forEach(function(s, i){
-    var b = document.createElement("button");
-    b.type = "button"; b.className = "sample";
-    var strong = document.createElement("strong"); strong.textContent = s.title;
-    var small = document.createElement("small"); small.textContent = s.sub;
-    b.appendChild(strong); b.appendChild(small);
-    b.addEventListener("click", function(){
-      $("requester").value = s.from;
-      $("location").value = s.where;
-      $("ticketText").value = s.text;
-      $("runFeedback").textContent = "Sample loaded. Now press Run my agent.";
-      $("ticketText").focus();
+  function renderSamples(){
+    var samplesBox = $("samples");
+    samplesBox.innerHTML = "";
+    samples.forEach(function(s, i){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "sample";
+      var strong = document.createElement("strong"); strong.textContent = s.title[config.lang];
+      var small = document.createElement("small"); small.textContent = s.sub[config.lang];
+      b.appendChild(strong); b.appendChild(small);
+      b.addEventListener("click", function(){
+        loadedSample = i;
+        $("requester").value = s.from[config.lang];
+        $("location").value = s.where[config.lang];
+        $("ticketText").value = s.text[config.lang];
+        $("runFeedback").textContent = L("Sample loaded. Now press Run my agent.",
+                                         "Ejemplo cargado. Ahora presiona Ejecutar mi agente.");
+        $("ticketText").focus();
+      });
+      samplesBox.appendChild(b);
     });
-    samplesBox.appendChild(b);
-  });
+  }
+  renderSamples();
+
+  /* ---------------- whole page language ----------------
+     Every fixed string on the page, English to Spanish. Dynamic
+     results are re-rendered in the chosen language by applyLanguage. */
+  var ES_TEXT = {
+    "Meet": "Conoce a",
+    ", your ticket agent": ", tu agente de tickets",
+    "Paste a help desk ticket and watch your agent read it, sort it, set the priority, and draft the reply. You set the rules, so the agent works your way.":
+      "Pega un ticket de soporte y mira cómo tu agente lo lee, lo clasifica, pone la prioridad y redacta la respuesta. Tú pones las reglas, así tu agente trabaja a tu manera.",
+    "Gadgi logo: a friendly white and blue robot assistant holding an orange ticket":
+      "Logo de Gadgi: un robot asistente amable, blanco y azul, sosteniendo un ticket naranja",
+    "Ready": "Listo",
+    "Working": "Trabajando",
+    "Build your agent": "Configura tu agente",
+    "Use your agent": "Usa tu agente",
+    "Build it your way": "Configúralo a tu manera",
+    "Every choice here changes how your agent answers, right away. Try a ticket, change a rule, and run it again to see the difference.":
+      "Cada elección aquí cambia cómo responde tu agente, de inmediato. Prueba un ticket, cambia una regla y ejecútalo de nuevo para ver la diferencia.",
+    "Agent name": "Nombre del agente",
+    "Your name, IT Support": "Tu nombre, Soporte de IT",
+    "Example: Alex, IT Support": "Ejemplo: Alex, Soporte de IT",
+    "Reply tone": "Tono de la respuesta",
+    "Friendly": "Amable",
+    "Professional": "Profesional",
+    "Short and direct": "Corto y directo",
+    "Language": "Idioma",
+    "Ask for missing details": "Pedir los detalles que faltan",
+    "Device, location, error message, and what they already tried":
+      "Equipo, ubicación, mensaje de error y lo que ya intentaron",
+    "Include first steps to try": "Incluir primeros pasos para probar",
+    "Simple checks the user can do while they wait":
+      "Revisiones simples que el usuario puede hacer mientras espera",
+    "Escalate security tickets": "Escalar los tickets de seguridad",
+    "Send phishing and account risks to the security team at once":
+      "Enviar el phishing y los riesgos de cuenta al equipo de seguridad de inmediato",
+    "Escalate when many people are affected": "Escalar cuando afecta a muchas personas",
+    "A whole team or office down goes to Tier 2":
+      "Un equipo u oficina completa sin servicio pasa al Nivel 2",
+    "Words that always mean urgent for you": "Palabras que siempre significan urgente para ti",
+    "Separate words with commas. Your agent raises the priority when a ticket contains them.":
+      "Separa las palabras con comas. Tu agente sube la prioridad cuando un ticket las contiene.",
+    "Download my agent rules": "Descargar las reglas de mi agente",
+    "Copy my agent rules": "Copiar las reglas de mi agente",
+    "Give your agent a ticket": "Dale un ticket a tu agente",
+    "Start with a sample, or paste a real ticket of your own.":
+      "Empieza con un ejemplo, o pega un ticket real tuyo.",
+    "Who sent it": "Quién lo envió",
+    "Example: Sarah from Accounting": "Ejemplo: Sarah de Contabilidad",
+    "Where are they": "Dónde está",
+    "Example: Office, room 204": "Ejemplo: Oficina, sala 204",
+    "The ticket": "El ticket",
+    "Paste the ticket here. Example: Hi, I cannot log in to my laptop and my meeting starts in 20 minutes. It says my password is incorrect.":
+      "Pega el ticket aquí. Ejemplo: Hola, no puedo iniciar sesión en mi laptop y mi reunión empieza en 20 minutos. Dice que mi contraseña es incorrecta.",
+    "Run my agent": "Ejecutar mi agente",
+    "Run my agent again": "Ejecutar mi agente de nuevo",
+    "Your agent is working…": "Tu agente está trabajando…",
+    "How your agent works": "Cómo trabaja tu agente",
+    "1 · Read": "1 · Leer",
+    "Understand the problem": "Entender el problema",
+    "2 · Think": "2 · Pensar",
+    "Sort it and set priority": "Clasificarlo y poner la prioridad",
+    "3 · Act": "3 · Actuar",
+    "Draft the reply": "Redactar la respuesta",
+    "4 · Check": "4 · Revisar",
+    "Escalate if needed": "Escalar si hace falta",
+    "Your agent is waiting for its first ticket.": "Tu agente está esperando su primer ticket.",
+    "What your agent found": "Lo que encontró tu agente",
+    "Priority": "Prioridad",
+    "Category": "Categoría",
+    "Who is affected": "A quién afecta",
+    "User mood": "Estado de ánimo del usuario",
+    "Suggested target": "Meta sugerida",
+    "Summary in one line:": "Resumen en una línea:",
+    "Your troubleshooting checklist": "Tu lista de pasos para resolverlo",
+    "Still missing from the ticket": "Lo que todavía falta en el ticket",
+    "Nothing important is missing. This ticket is ready to work.":
+      "No falta nada importante. Este ticket está listo para trabajar.",
+    "The reply your agent drafted": "La respuesta que redactó tu agente",
+    "Read it, change anything you like, then copy it into your ticket system. You always approve before anything is sent.":
+      "Léela, cambia lo que quieras y cópiala en tu sistema de tickets. Tú siempre apruebas antes de que se envíe algo.",
+    "Draft reply": "Borrador de respuesta",
+    "Copy reply": "Copiar respuesta",
+    "Download reply": "Descargar respuesta",
+    "Internal note for your team": "Nota interna para tu equipo",
+    "Copy internal note": "Copiar nota interna"
+  };
+  var EN_TEXT = {};
+  Object.keys(ES_TEXT).forEach(function(en){ EN_TEXT[ES_TEXT[en]] = en; });
+
+  function translateDom(){
+    var map = config.lang === "es" ? ES_TEXT : EN_TEXT;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while(walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(function(node){
+      var parent = node.parentNode;
+      if(!parent || parent.tagName === "SCRIPT" || parent.tagName === "STYLE" ||
+         parent.tagName === "TEXTAREA") return;
+      var raw = node.nodeValue, trimmed = raw.trim();
+      if(map[trimmed]) node.nodeValue = raw.replace(trimmed, map[trimmed]);
+    });
+    ["placeholder", "aria-label", "alt"].forEach(function(attr){
+      Array.prototype.forEach.call(document.querySelectorAll("[" + attr + "]"), function(el){
+        var value = el.getAttribute(attr);
+        if(map[value]) el.setAttribute(attr, map[value]);
+      });
+    });
+  }
+
+  var URGENT_DEFAULTS = {
+    en: "urgent, deadline, meeting, cannot work",
+    es: "urgente, fecha límite, reunión, no puedo trabajar"
+  };
+
+  function applyLanguage(prevLang){
+    document.documentElement.lang = config.lang;
+
+    /* A sample the user loaded but did not edit follows the language. */
+    if(loadedSample !== null && prevLang && prevLang !== config.lang){
+      var s = samples[loadedSample];
+      if($("requester").value === s.from[prevLang]) $("requester").value = s.from[config.lang];
+      if($("location").value === s.where[prevLang]) $("location").value = s.where[config.lang];
+      if($("ticketText").value === s.text[prevLang]) $("ticketText").value = s.text[config.lang];
+    }
+    if(prevLang && $("urgentWords").value.trim() === URGENT_DEFAULTS[prevLang])
+      $("urgentWords").value = URGENT_DEFAULTS[config.lang];
+
+    translateDom();
+    renderSamples();
+    if(!running){
+      $("statusText").textContent = L("Ready", "Listo");
+      $("runBtn").textContent = runBtnText();
+    }
+    $("sessionStats").textContent = statsText();
+    $("configFeedback").textContent = "";
+    $("runFeedback").textContent = "";
+    $("replyFeedback").textContent = "";
+
+    /* Results already on screen are redrawn in the new language. */
+    if(lastResult && lastRun && !running){
+      renderResults(lastResult, lastRun.requester, lastRun.where, true);
+      rebuildLog();
+    }
+  }
 
   /* ---------------- builder controls ---------------- */
-  function seg(id, key){
+  function seg(id, key, onChange){
     var box = $(id);
     box.addEventListener("click", function(e){
       var btn = e.target.closest("button[data-value]");
       if(!btn) return;
+      var prev = config[key];
       config[key] = btn.getAttribute("data-value");
       Array.prototype.forEach.call(box.querySelectorAll("button"), function(b){
         b.setAttribute("aria-pressed", b === btn ? "true" : "false");
       });
+      if(onChange) onChange(prev);
     });
   }
-  seg("toneSeg","tone"); seg("langSeg","lang");
+  seg("toneSeg","tone"); seg("langSeg","lang", applyLanguage);
 
   function toggle(id, key){
     $(id).addEventListener("click", function(){
@@ -414,35 +596,62 @@
 
   /* ---------------- the agent brain ---------------- */
   var categories = [
-    { id:"security", label:"Security", sub:"Possible risk to an account or data",
-      words:["phishing","suspicious","scam","malware","virus","hacked","breach","click a link","click the link","strange email","fake email","ransom","stolen","unauthorized"],
-      steps:["Tell the user not to click links or open attachments from that message.","Ask the user to forward the message to the security team as an attachment if possible.","Check whether anyone else received the same message.","If credentials were entered, reset the password and revoke active sessions at once."] },
-    { id:"account", label:"Account and password", sub:"Sign in and access",
-      words:["password","log in","login","sign in","locked out","cannot access","account is locked","reset","two factor","mfa","authenticator","username"],
-      steps:["Verify the identity of the user before any reset.","Check whether the account is locked in the directory.","Guide the user through the official password reset page.","Confirm the user can sign in and reach their apps after the reset."] },
-    { id:"network", label:"Network and WiFi", sub:"Connection problems",
-      words:["wifi","wi-fi","internet","network","no connection","cannot connect","offline","vpn","ethernet","slow connection","drops"],
-      steps:["Check whether the problem affects one device or many.","Restart the device and forget and rejoin the WiFi network.","Check the access point and switch status for that area.","Test with a wired connection to separate WiFi from network faults."] },
-    { id:"printer", label:"Printer", sub:"Printing problems",
-      words:["printer","print","paper jam","toner","ink","scanner","scan"],
-      steps:["Read the exact error code on the printer screen.","Clear all paper paths, including the rear tray.","Restart the printer and print a test page.","Check toner level and replace the cartridge if it is low."] },
-    { id:"email", label:"Email", sub:"Mailbox problems",
-      words:["email","outlook","inbox","mailbox","cannot send","not receiving","attachment"],
-      steps:["Check mailbox size and whether sending works from webmail.","Confirm the account is signed in and syncing.","Test with a small message to an internal address.","Review rules and junk folder settings for missing mail."] },
-    { id:"software", label:"Software and apps", sub:"Programs that fail or freeze",
-      words:["app","application","software","program","crash","freezes","frozen","error message","update","install","teams","zoom","excel","word","browser"],
-      steps:["Note the exact error message and when it appears.","Restart the app, then restart the device if needed.","Check for pending updates and install them.","Clear the app cache or repair the installation."] },
-    { id:"hardware", label:"Hardware", sub:"Device problems",
-      words:["laptop","computer","screen","monitor","keyboard","mouse","battery","charger","broken","will not turn on","blue screen","hard drive"],
-      steps:["Check power, cables, and charger first.","Try a known good outlet and cable.","Run the built in hardware diagnostics if available.","Record the asset tag and arrange a loaner if repair will take time."] }
+    { id:"security", label:"Security", labelEs:"Seguridad",
+      sub:"Possible risk to an account or data", subEs:"Posible riesgo para una cuenta o los datos",
+      words:["phishing","suspicious","scam","malware","virus","hacked","breach","click a link","click the link","strange email","fake email","ransom","stolen","unauthorized",
+             "sospechoso","sospechosa","estafa","hackeado","enlace","clic","correo extraño","correo falso","extraño","extraña","robado","no autorizado"],
+      steps:["Tell the user not to click links or open attachments from that message.","Ask the user to forward the message to the security team as an attachment if possible.","Check whether anyone else received the same message.","If credentials were entered, reset the password and revoke active sessions at once."],
+      stepsEs:["Dile al usuario que no haga clic en enlaces ni abra adjuntos de ese mensaje.","Pídele que reenvíe el mensaje al equipo de seguridad como adjunto, si es posible.","Revisa si alguien más recibió el mismo mensaje.","Si escribió sus credenciales, restablece la contraseña y cierra las sesiones activas de inmediato."] },
+    { id:"account", label:"Account and password", labelEs:"Cuenta y contraseña",
+      sub:"Sign in and access", subEs:"Inicio de sesión y acceso",
+      words:["password","log in","login","sign in","locked out","cannot access","account is locked","reset","two factor","mfa","authenticator","username",
+             "contraseña","iniciar sesión","no puedo entrar","bloqueada","bloqueado","restablecer","autenticador","usuario","acceso denegado","no puedo acceder"],
+      steps:["Verify the identity of the user before any reset.","Check whether the account is locked in the directory.","Guide the user through the official password reset page.","Confirm the user can sign in and reach their apps after the reset."],
+      stepsEs:["Verifica la identidad del usuario antes de cualquier restablecimiento.","Revisa si la cuenta está bloqueada en el directorio.","Guía al usuario por la página oficial de restablecimiento de contraseña.","Confirma que el usuario puede iniciar sesión y entrar a sus aplicaciones después del cambio."] },
+    { id:"network", label:"Network and WiFi", labelEs:"Red y WiFi",
+      sub:"Connection problems", subEs:"Problemas de conexión",
+      words:["wifi","wi-fi","internet","network","no connection","cannot connect","offline","vpn","ethernet","slow connection","drops",
+             "red","sin conexión","no puedo conectarme","no se conecta","conectarse","conexión lenta","se cae"],
+      steps:["Check whether the problem affects one device or many.","Restart the device and forget and rejoin the WiFi network.","Check the access point and switch status for that area.","Test with a wired connection to separate WiFi from network faults."],
+      stepsEs:["Revisa si el problema afecta a un solo equipo o a muchos.","Reinicia el equipo, olvida la red WiFi y vuelve a conectarte.","Revisa el estado del punto de acceso y del switch de esa área.","Prueba con cable para separar una falla de WiFi de una falla de red."] },
+    { id:"printer", label:"Printer", labelEs:"Impresora",
+      sub:"Printing problems", subEs:"Problemas de impresión",
+      words:["printer","print","paper jam","toner","ink","scanner","scan",
+             "impresora","imprimir","atasco de papel","papel atascado","tóner","tinta","escáner","escanear"],
+      steps:["Read the exact error code on the printer screen.","Clear all paper paths, including the rear tray.","Restart the printer and print a test page.","Check toner level and replace the cartridge if it is low."],
+      stepsEs:["Lee el código de error exacto en la pantalla de la impresora.","Limpia todas las rutas del papel, incluida la bandeja trasera.","Reinicia la impresora e imprime una página de prueba.","Revisa el nivel de tóner y cambia el cartucho si está bajo."] },
+    { id:"email", label:"Email", labelEs:"Correo",
+      sub:"Mailbox problems", subEs:"Problemas del buzón",
+      words:["email","outlook","inbox","mailbox","cannot send","not receiving","attachment",
+             "correo","bandeja de entrada","buzón","no puedo enviar","no recibo","adjunto"],
+      steps:["Check mailbox size and whether sending works from webmail.","Confirm the account is signed in and syncing.","Test with a small message to an internal address.","Review rules and junk folder settings for missing mail."],
+      stepsEs:["Revisa el tamaño del buzón y si el envío funciona desde el correo web.","Confirma que la cuenta tiene la sesión iniciada y está sincronizando.","Prueba con un mensaje corto a una dirección interna.","Revisa las reglas y la carpeta de correo no deseado si falta correo."] },
+    { id:"software", label:"Software and apps", labelEs:"Software y aplicaciones",
+      sub:"Programs that fail or freeze", subEs:"Programas que fallan o se congelan",
+      words:["app","application","software","program","crash","freezes","frozen","error message","update","install","teams","zoom","excel","word","browser",
+             "aplicación","programa","se cierra","se congela","congelado","mensaje de error","actualización","instalar","navegador"],
+      steps:["Note the exact error message and when it appears.","Restart the app, then restart the device if needed.","Check for pending updates and install them.","Clear the app cache or repair the installation."],
+      stepsEs:["Anota el mensaje de error exacto y cuándo aparece.","Reinicia la aplicación y, si hace falta, reinicia el equipo.","Revisa si hay actualizaciones pendientes e instálalas.","Limpia la caché de la aplicación o repara la instalación."] },
+    { id:"hardware", label:"Hardware", labelEs:"Hardware",
+      sub:"Device problems", subEs:"Problemas del equipo",
+      words:["laptop","computer","screen","monitor","keyboard","mouse","battery","charger","broken","will not turn on","blue screen","hard drive",
+             "computadora","pantalla","teclado","ratón","batería","cargador","roto","no enciende","pantalla azul","disco duro"],
+      steps:["Check power, cables, and charger first.","Try a known good outlet and cable.","Run the built in hardware diagnostics if available.","Record the asset tag and arrange a loaner if repair will take time."],
+      stepsEs:["Revisa primero la energía, los cables y el cargador.","Prueba con un enchufe y un cable que sepas que funcionan.","Ejecuta el diagnóstico de hardware integrado, si está disponible.","Anota el número de inventario y consigue un equipo prestado si la reparación va a tardar."] }
   ];
 
   var scopeRules = [
-    { level:3, label:"Whole site", sub:"Many people stopped", words:["everyone","whole office","whole floor","whole team","whole company","all users","nobody can","entire","all of us","everybody"] },
-    { level:2, label:"A team", sub:"Several people affected", words:["our team","the team","several of us","my department","classroom","our office","we cannot","we are"] }
+    { level:3, label:"Whole site", labelEs:"Todo el sitio", sub:"Many people stopped", subEs:"Muchas personas detenidas",
+      words:["everyone","whole office","whole floor","whole team","whole company","all users","nobody can","entire","all of us","everybody",
+             "todos","todo el piso","todo el equipo","toda la oficina","toda la empresa","nadie puede","todas las personas"] },
+    { level:2, label:"A team", labelEs:"Un equipo", sub:"Several people affected", subEs:"Varias personas afectadas",
+      words:["our team","the team","several of us","my department","classroom","our office","we cannot","we are",
+             "nuestro equipo","varios de nosotros","mi departamento","el salón","nuestra oficina","no podemos"] }
   ];
-  var frustrationWords = ["frustrated","angry","ridiculous","again","third time","still not working","unacceptable","fed up","terrible"];
-  var politeWords = ["please","thank you","thanks","hello","hi","no rush","when you can"];
+  var frustrationWords = ["frustrated","angry","ridiculous","again","third time","still not working","unacceptable","fed up","terrible",
+                          "frustrado","frustrada","enojado","enojada","ridículo","otra vez","tercera vez","sigue sin funcionar","inaceptable","harto","harta"];
+  var politeWords = ["please","thank you","thanks","hello","hi","no rush","when you can",
+                     "por favor","gracias","hola","sin prisa","cuando puedas","cuando pueda"];
 
   function countHits(text, words){
     var hits = [];
@@ -462,74 +671,113 @@
       if(!best || hits.length > best.hits.length) best = { cat:c, hits:hits };
     });
     var cat = best.hits.length ? best.cat :
-      { id:"general", label:"General request", sub:"Needs a closer look",
-        steps:["Read the ticket again and confirm the exact request.","Ask what changed before the problem started.","Try the simplest fix first and note the result.","Assign the ticket to the right queue if it belongs elsewhere."] };
-    var confidence = best.hits.length >= 3 ? "High confidence" : best.hits.length >= 1 ? "Good match" : "Low confidence, review it";
+      { id:"general", label:"General request", labelEs:"Solicitud general",
+        sub:"Needs a closer look", subEs:"Necesita una revisión más cercana",
+        steps:["Read the ticket again and confirm the exact request.","Ask what changed before the problem started.","Try the simplest fix first and note the result.","Assign the ticket to the right queue if it belongs elsewhere."],
+        stepsEs:["Lee el ticket de nuevo y confirma la solicitud exacta.","Pregunta qué cambió antes de que empezara el problema.","Prueba primero la solución más simple y anota el resultado.","Asigna el ticket a la cola correcta si pertenece a otro equipo."] };
+    var confidence = best.hits.length >= 3 ? { en:"High confidence", es:"Confianza alta" }
+                   : best.hits.length >= 1 ? { en:"Good match", es:"Buena coincidencia" }
+                   : { en:"Low confidence, review it", es:"Confianza baja, revísalo" };
 
-    var scope = { level:1, label:"One person", sub:"Single user affected" };
+    var scope = { level:1, label:"One person", labelEs:"Una persona",
+                  sub:"Single user affected", subEs:"Un solo usuario afectado" };
     scopeRules.forEach(function(r){
       if(r.level > scope.level && countHits(text, r.words).length) scope = r;
     });
 
     var urgentList = $("urgentWords").value.split(",").map(function(w){ return w.trim().toLowerCase(); }).filter(Boolean);
     var urgentHits = countHits(text, urgentList);
-    var downHits = countHits(text, ["down","outage","cannot work","stopped","not working at all"]);
-    var calmHits = countHits(text, ["no rush","when you can","not urgent","whenever"]);
+    var downHits = countHits(text, ["down","outage","cannot work","stopped","not working at all",
+                                    "caído","caída","no funciona","no puedo trabajar","no podemos trabajar","no puede trabajar","fuera de servicio"]);
+    var calmHits = countHits(text, ["no rush","when you can","not urgent","whenever",
+                                    "sin prisa","cuando puedas","cuando pueda","no es urgente"]);
 
     var score = 0; var reasons = [];
-    if(scope.level === 3){ score += 3; reasons.push("many people are affected"); }
-    else if(scope.level === 2){ score += 2; reasons.push("a team is affected"); }
-    if(urgentHits.length){ score += Math.min(urgentHits.length,2); reasons.push("it contains your urgent words: " + urgentHits.join(", ")); }
-    if(downHits.length){ score += 1; reasons.push("work is stopped"); }
-    if(cat.id === "security"){ score += 2; reasons.push("it may be a security risk"); }
-    if(cat.id === "account" && urgentHits.length){ score += 1; reasons.push("the user is locked out with a deadline"); }
-    if(calmHits.length){ score -= 2; reasons.push("the user said there is no rush"); }
+    if(scope.level === 3){ score += 3; reasons.push({ en:"many people are affected", es:"muchas personas están afectadas" }); }
+    else if(scope.level === 2){ score += 2; reasons.push({ en:"a team is affected", es:"un equipo está afectado" }); }
+    if(urgentHits.length){ score += Math.min(urgentHits.length,2);
+      reasons.push({ en:"it contains your urgent words: " + urgentHits.join(", "),
+                     es:"contiene tus palabras urgentes: " + urgentHits.join(", ") }); }
+    if(downHits.length){ score += 1; reasons.push({ en:"work is stopped", es:"el trabajo está detenido" }); }
+    if(cat.id === "security"){ score += 2; reasons.push({ en:"it may be a security risk", es:"puede ser un riesgo de seguridad" }); }
+    if(cat.id === "account" && urgentHits.length){ score += 1;
+      reasons.push({ en:"the user is locked out with a deadline", es:"el usuario está bloqueado y tiene una fecha límite" }); }
+    if(calmHits.length){ score -= 2; reasons.push({ en:"the user said there is no rush", es:"el usuario dijo que no hay prisa" }); }
 
-    var priority, pLabel, sla, slaSub, slaEs;
-    if(score >= 6){ priority = 1; pLabel = "P1 · Critical"; sla = "15 minutes"; slaEs = "15 minutos"; slaSub = "First reply, fix today"; }
-    else if(score >= 4){ priority = 2; pLabel = "P2 · High"; sla = "1 hour"; slaEs = "1 hora"; slaSub = "First reply, fix within a day"; }
-    else if(score >= 2){ priority = 3; pLabel = "P3 · Normal"; sla = "4 hours"; slaEs = "4 horas"; slaSub = "First reply, fix in two days"; }
-    else { priority = 4; pLabel = "P4 · Low"; sla = "1 business day"; slaEs = "1 día laborable"; slaSub = "First reply, fix this week"; }
-    if(!reasons.length) reasons.push("one person is affected and no deadline was mentioned");
+    var priority, pLabel, sla, slaSub, slaEs, slaSubEs;
+    if(score >= 6){ priority = 1; pLabel = { en:"P1 · Critical", es:"P1 · Crítica" }; sla = "15 minutes"; slaEs = "15 minutos"; slaSub = "First reply, fix today"; slaSubEs = "Primera respuesta, resolver hoy"; }
+    else if(score >= 4){ priority = 2; pLabel = { en:"P2 · High", es:"P2 · Alta" }; sla = "1 hour"; slaEs = "1 hora"; slaSub = "First reply, fix within a day"; slaSubEs = "Primera respuesta, resolver en un día"; }
+    else if(score >= 2){ priority = 3; pLabel = { en:"P3 · Normal", es:"P3 · Normal" }; sla = "4 hours"; slaEs = "4 horas"; slaSub = "First reply, fix in two days"; slaSubEs = "Primera respuesta, resolver en dos días"; }
+    else { priority = 4; pLabel = { en:"P4 · Low", es:"P4 · Baja" }; sla = "1 business day"; slaEs = "1 día laborable"; slaSub = "First reply, fix this week"; slaSubEs = "Primera respuesta, resolver esta semana"; }
+    if(!reasons.length) reasons.push({ en:"one person is affected and no deadline was mentioned",
+                                       es:"una persona está afectada y no se mencionó ninguna fecha límite" });
 
     var frustrated = countHits(text, frustrationWords).length;
     var polite = countHits(text, politeWords).length;
-    var mood = frustrated ? "Frustrated" : polite ? "Calm and polite" : "Neutral";
-    var moodSub = frustrated ? "Acknowledge the wait first" : polite ? "A friendly tone fits well" : "Keep it clear and kind";
+    var mood = frustrated ? { en:"Frustrated", es:"Con frustración" }
+             : polite ? { en:"Calm and polite", es:"En calma y amable" }
+             : { en:"Neutral", es:"Neutral" };
+    var moodSub = frustrated ? { en:"Acknowledge the wait first", es:"Reconoce la espera primero" }
+                : polite ? { en:"A friendly tone fits well", es:"Un tono amable encaja bien" }
+                : { en:"Keep it clear and kind", es:"Mantenlo claro y amable" };
 
     var missing = [];
-    if(!where) missing.push({ q:"Where are you working right now, office or home, and which room?", why:"location" });
-    if(!/laptop|computer|phone|tablet|printer|device|pc|mac|windows/.test(text))
-      missing.push({ q:"Which device are you using, and is it a laptop, desktop, or phone?", why:"device" });
-    if(!/error|message|says|code|screen shows/.test(text))
-      missing.push({ q:"What exact message or error do you see on the screen?", why:"error message" });
-    if(!/since|started|yesterday|today|this morning|last week|after/.test(text))
-      missing.push({ q:"When did this start, and did anything change right before it?", why:"when it started" });
-    if(!/tried|restarted|already|checked/.test(text))
-      missing.push({ q:"What have you already tried so far?", why:"steps already tried" });
+    if(!where) missing.push({ q:"Where are you working right now, office or home, and which room?",
+      qEs:"¿Dónde está trabajando ahora, en la oficina o en casa, y en qué sala?",
+      why:"location", whyEs:"ubicación" });
+    if(!/laptop|computer|phone|tablet|printer|device|pc|mac|windows|computadora|teléfono|telefono|tableta|impresora|equipo|celular/.test(text))
+      missing.push({ q:"Which device are you using, and is it a laptop, desktop, or phone?",
+        qEs:"¿Qué equipo está usando, una laptop, una computadora de escritorio o un teléfono?",
+        why:"device", whyEs:"equipo" });
+    if(!/error|message|says|code|screen shows|mensaje|dice|código|codigo|muestra/.test(text))
+      missing.push({ q:"What exact message or error do you see on the screen?",
+        qEs:"¿Qué mensaje o error exacto ve en la pantalla?",
+        why:"error message", whyEs:"mensaje de error" });
+    if(!/since|started|yesterday|today|this morning|last week|after|desde|empezó|empezo|ayer|hoy|esta mañana|la semana pasada|después|despues/.test(text))
+      missing.push({ q:"When did this start, and did anything change right before it?",
+        qEs:"¿Cuándo empezó esto y cambió algo justo antes?",
+        why:"when it started", whyEs:"cuándo empezó" });
+    if(!/tried|restarted|already|checked|intenté|intente|intentamos|probé|probe|probamos|reinicié|reinicie|reiniciamos|revisé|revise/.test(text))
+      missing.push({ q:"What have you already tried so far?",
+        qEs:"¿Qué ha intentado hasta ahora?",
+        why:"steps already tried", whyEs:"pasos ya intentados" });
 
-    var escalate = false, escalateWhy = "";
-    if(cat.id === "security" && config.escalateSecurity){ escalate = true; escalateWhy = "your rule sends security tickets to the security team at once"; }
-    else if(scope.level === 3 && config.escalateMany){ escalate = true; escalateWhy = "your rule sends site wide problems to Tier 2"; }
-    else if(priority === 1){ escalate = true; escalateWhy = "critical tickets need a senior technician involved from the start"; }
+    var escalate = false, escalateWhy = { en:"", es:"" };
+    if(cat.id === "security" && config.escalateSecurity){ escalate = true;
+      escalateWhy = { en:"your rule sends security tickets to the security team at once",
+                      es:"tu regla envía los tickets de seguridad al equipo de seguridad de inmediato" }; }
+    else if(scope.level === 3 && config.escalateMany){ escalate = true;
+      escalateWhy = { en:"your rule sends site wide problems to Tier 2",
+                      es:"tu regla envía los problemas de todo el sitio al Nivel 2" }; }
+    else if(priority === 1){ escalate = true;
+      escalateWhy = { en:"critical tickets need a senior technician involved from the start",
+                      es:"los tickets críticos necesitan un técnico senior desde el principio" }; }
 
     var firstName = (requester || "").trim().split(/\s+/)[0] || "";
-    if(/^(mr|mrs|ms|miss|dr)\.?$/i.test(firstName)) firstName = (requester.trim().split(/\s+/)[1] || "");
+    if(/^(mr|mrs|ms|miss|dr|sr|sra|srta|dra)\.?$/i.test(firstName)) firstName = (requester.trim().split(/\s+/)[1] || "");
     firstName = firstName.replace(/[^A-Za-zÀ-ÿ'-]/g,"");
 
-    var summary = buildSummary(cat, scope, priority, firstName, ticket);
+    var summary = buildSummary(cat, scope, priority, firstName);
 
     return { cat:cat, confidence:confidence, scope:scope, priority:priority, pLabel:pLabel,
-      reasons:reasons, sla:sla, slaEs:slaEs, slaSub:slaSub, mood:mood, moodSub:moodSub,
+      reasons:reasons, sla:sla, slaEs:slaEs, slaSub:slaSub, slaSubEs:slaSubEs, mood:mood, moodSub:moodSub,
       missing:missing, escalate:escalate, escalateWhy:escalateWhy,
       firstName:firstName, summary:summary, urgentHits:urgentHits };
   }
 
-  function buildSummary(cat, scope, priority, firstName, ticket){
-    var who = firstName ? firstName : "The user";
-    var scopeText = scope.level === 3 ? "affecting many people" : scope.level === 2 ? "affecting a team" : "affecting one person";
-    return who + " reported a " + cat.label.toLowerCase() + " problem, " + scopeText +
-      ", set to priority P" + priority + ".";
+  function reasonsText(r){
+    return r.reasons.map(function(reason){ return reason[config.lang]; }).join("; ");
+  }
+
+  function buildSummary(cat, scope, priority, firstName){
+    var scopeEn = scope.level === 3 ? "affecting many people" : scope.level === 2 ? "affecting a team" : "affecting one person";
+    var scopeEs = scope.level === 3 ? "muchas personas" : scope.level === 2 ? "un equipo" : "una persona";
+    return {
+      en: (firstName || "The user") + " reported a " + cat.label.toLowerCase() + " problem, " +
+          scopeEn + ", set to priority P" + priority + ".",
+      es: (firstName || "El usuario") + " reportó un problema de " + cat.labelEs.toLowerCase() +
+          ", que afecta a " + scopeEs + ", con prioridad P" + priority + "."
+    };
   }
 
   /* ---------------- reply drafting ---------------- */
@@ -552,18 +800,11 @@
               es:["Por favor responda con cualquier detalle extra que note, nos ayuda a resolverlo más rápido."] }
   };
 
-  var missingEs = {
-    "location":"¿Dónde está trabajando ahora, en la oficina o en casa, y en qué sala?",
-    "device":"¿Qué equipo está usando, una laptop, una computadora de escritorio o un teléfono?",
-    "error message":"¿Qué mensaje o error exacto ve en la pantalla?",
-    "when it started":"¿Cuándo empezó esto y cambió algo justo antes?",
-    "steps already tried":"¿Qué ha intentado hasta ahora?"
-  };
-
   function draftReply(r){
     var name = r.firstName;
-    var sign = $("signOff").value.trim() || "IT Support";
     var es = config.lang === "es";
+    var sign = $("signOff").value.trim() || (es ? "Soporte de IT" : "IT Support");
+    var catLabel = es ? r.cat.labelEs : r.cat.label;
     var lines = [];
 
     if(config.tone === "short"){
@@ -574,11 +815,11 @@
       lines.push(es ? ("Estimado" + (name ? " " + name : "") + ":") : ("Dear" + (name ? " " + name : " colleague") + ","));
       lines.push(es ? "Gracias por contactar al equipo de soporte. Hemos registrado su solicitud y la estamos atendiendo."
                     : "Thank you for contacting the support team. We have logged your request and we are working on it now.");
-      lines.push(es ? ("Su ticket fue clasificado como " + r.cat.label + " con prioridad P" + r.priority + ". Nuestro objetivo es responderle en " + r.slaEs + ".")
-                    : ("Your ticket is classified as " + r.cat.label + " with priority P" + r.priority + ". Our target is to respond within " + r.sla + "."));
+      lines.push(es ? ("Su ticket fue clasificado como " + catLabel + " con prioridad P" + r.priority + ". Nuestro objetivo es responderle en " + r.slaEs + ".")
+                    : ("Your ticket is classified as " + catLabel + " with priority P" + r.priority + ". Our target is to respond within " + r.sla + "."));
     } else {
       lines.push(es ? ("Hola" + (name ? " " + name : "") + ",") : ("Hi" + (name ? " " + name : " there") + ","));
-      if(r.mood === "Frustrated")
+      if(r.mood.en === "Frustrated")
         lines.push(es ? "Lamento mucho la espera y entiendo su frustración. Vamos a resolverlo."
                       : "I am sorry for the trouble and I understand the frustration. Let us get this fixed for you.");
       else
@@ -606,7 +847,7 @@
       lines.push("");
       lines.push(es ? "Para avanzar más rápido, ¿me puede confirmar?" : "To move faster, could you confirm:");
       r.missing.slice(0,3).forEach(function(m){
-        lines.push("• " + (es ? (missingEs[m.why] || m.q) : m.q));
+        lines.push("• " + (es ? m.qEs : m.q));
       });
     }
 
@@ -620,49 +861,98 @@
 
   function internalNote(r, requester, where){
     var agent = $("agentName").value.trim() || "Gadgi";
+    var es = config.lang === "es";
+    if(es) return [
+      "Agente: " + agent + " (reglas puestas por ti)",
+      "Solicitante: " + (requester || "no indicado"),
+      "Ubicación: " + (where || "no indicada"),
+      "Categoría: " + r.cat.labelEs + " (" + r.confidence.es.toLowerCase() + ")",
+      "Prioridad: " + r.pLabel.es + ", porque " + reasonsText(r),
+      "Alcance: " + r.scope.labelEs + " · Estado de ánimo: " + r.mood.es,
+      "Meta: primera respuesta en " + r.slaEs,
+      "Escalación: " + (r.escalate ? "SÍ, " + r.escalateWhy.es : "No, se atiende en el Nivel 1"),
+      "Información que falta: " + (r.missing.length ? r.missing.map(function(m){ return m.whyEs; }).join(", ") : "ninguna")
+    ].join("\n");
     return [
       "Agent: " + agent + " (rules set by you)",
       "Requester: " + (requester || "not given"),
       "Location: " + (where || "not given"),
-      "Category: " + r.cat.label + " (" + r.confidence.toLowerCase() + ")",
-      "Priority: " + r.pLabel + ", because " + r.reasons.join("; "),
-      "Scope: " + r.scope.label + " · Mood: " + r.mood,
+      "Category: " + r.cat.label + " (" + r.confidence.en.toLowerCase() + ")",
+      "Priority: " + r.pLabel.en + ", because " + reasonsText(r),
+      "Scope: " + r.scope.label + " · Mood: " + r.mood.en,
       "Target: first reply within " + r.sla,
-      "Escalation: " + (r.escalate ? "YES, " + r.escalateWhy : "No, handle in Tier 1"),
+      "Escalation: " + (r.escalate ? "YES, " + r.escalateWhy.en : "No, handle in Tier 1"),
       "Missing info: " + (r.missing.length ? r.missing.map(function(m){ return m.why; }).join(", ") : "none")
     ].join("\n");
   }
 
   /* ---------------- running the agent ---------------- */
-  var running = false;
+  function toneLabel(){
+    if(config.tone === "professional") return L("professional", "profesional");
+    if(config.tone === "short") return L("short and direct", "corto y directo");
+    return L("friendly", "amable");
+  }
+
+  function buildLogLines(r, requester, where, ticket, agent){
+    var words = ticket.split(/\s+/).length;
+    var who = requester || L("an unnamed user", "un usuario sin nombre");
+    return [
+      { log: L(agent + " is reading the ticket…\n  " + words + " words from " + who + (where ? " at " + where : "") + ".",
+               agent + " está leyendo el ticket…\n  " + words + " palabras de " + who + (where ? " en " + where : "") + ".") },
+      { log: L("Thinking with your rules…\n  Category: " + r.cat.label + " (" + r.confidence.en.toLowerCase() + ")\n  Scope: " + r.scope.label + " · Mood: " + r.mood.en + "\n  Priority: " + r.pLabel.en + ", because " + reasonsText(r) + ".",
+               "Pensando con tus reglas…\n  Categoría: " + r.cat.labelEs + " (" + r.confidence.es.toLowerCase() + ")\n  Alcance: " + r.scope.labelEs + " · Estado de ánimo: " + r.mood.es + "\n  Prioridad: " + r.pLabel.es + ", porque " + reasonsText(r) + ".") },
+      { log: L("Drafting the reply in a " + toneLabel() + " tone, in English…",
+               "Redactando la respuesta en un tono " + toneLabel() + ", en español…") },
+      { log: r.escalate
+          ? L("Check complete. Escalation needed: " + r.escalateWhy.en + ".",
+              "Revisión completa. Hay que escalar: " + r.escalateWhy.es + ".")
+          : L("Check complete. No escalation needed, Tier 1 can handle this.",
+              "Revisión completa. No hay que escalar, el Nivel 1 puede atenderlo."),
+        warn: r.escalate }
+    ];
+  }
+
+  function rebuildLog(){
+    if(!lastResult || !lastRun) return;
+    var logBox = $("log");
+    logBox.textContent = "";
+    buildLogLines(lastResult, lastRun.requester, lastRun.where, lastRun.ticket, lastRun.agent)
+      .forEach(function(step, i){
+        var line = document.createElement("div");
+        if(step.warn) line.className = "warn";
+        line.textContent = (i + 1) + ". " + step.log;
+        logBox.appendChild(line);
+      });
+    var done = document.createElement("div");
+    done.className = "ok";
+    done.textContent = L("Done. Review the results below, you approve everything before it is sent.",
+                         "Listo. Revisa los resultados abajo, tú apruebas todo antes de que se envíe.");
+    logBox.appendChild(done);
+    document.querySelectorAll(".loop-step").forEach(function(el){ el.className = "loop-step done"; });
+  }
+
   $("runBtn").addEventListener("click", function(){
     if(running) return;
     var ticket = $("ticketText").value.trim();
     if(ticket.length < 12){
-      $("runFeedback").textContent = "Give your agent a little more to read. Paste a ticket or pick a sample above.";
+      $("runFeedback").textContent = L("Give your agent a little more to read. Paste a ticket or pick a sample above.",
+                                       "Dale a tu agente un poco más para leer. Pega un ticket o elige un ejemplo arriba.");
       $("ticketText").focus();
       return;
     }
     $("runFeedback").textContent = "";
     running = true;
     var btn = $("runBtn");
-    btn.disabled = true; btn.textContent = "Your agent is working…";
+    btn.disabled = true; btn.textContent = L("Your agent is working…", "Tu agente está trabajando…");
     $("statusDot").className = "dot busy";
-    $("statusText").textContent = "Working";
+    $("statusText").textContent = L("Working", "Trabajando");
     $("orb").classList.add("working");
 
     var requester = $("requester").value.trim();
     var where = $("location").value.trim();
     var r = analyze(ticket, requester, where);
     var agent = $("agentName").value.trim() || "Gadgi";
-
-    var steps = [
-      { log: agent + " is reading the ticket…\n  " + ticket.split(/\s+/).length + " words from " + (requester || "an unnamed user") + (where ? " at " + where : "") + "." },
-      { log: "Thinking with your rules…\n  Category: " + r.cat.label + " (" + r.confidence.toLowerCase() + ")\n  Scope: " + r.scope.label + " · Mood: " + r.mood + "\n  Priority: " + r.pLabel + ", because " + r.reasons.join("; ") + "." },
-      { log: "Drafting the reply in a " + config.tone + " tone" + (config.lang === "es" ? ", in Spanish" : ", in English") + "…" },
-      { log: r.escalate ? "Check complete. Escalation needed: " + r.escalateWhy + "." : "Check complete. No escalation needed, Tier 1 can handle this.",
-        warn: r.escalate }
-    ];
+    lastRun = { requester:requester, where:where, ticket:ticket, agent:agent };
 
     var logBox = $("log");
     logBox.textContent = "";
@@ -670,27 +960,29 @@
     loopSteps.forEach(function(el){ el.className = "loop-step"; });
 
     var delay = reduceMotion ? 0 : 620;
-    steps.forEach(function(step, i){
+    [0, 1, 2, 3].forEach(function(i){
       setTimeout(function(){
         loopSteps.forEach(function(el, j){
           el.className = "loop-step" + (j < i ? " done" : j === i ? " active" : "");
         });
+        var step = buildLogLines(r, requester, where, ticket, agent)[i];
         var line = document.createElement("div");
         if(step.warn) line.className = "warn";
         line.textContent = (i + 1) + ". " + step.log;
         logBox.appendChild(line);
-        if(i === steps.length - 1){
+        if(i === 3){
           setTimeout(function(){
             loopSteps.forEach(function(el){ el.className = "loop-step done"; });
             var done = document.createElement("div");
             done.className = "ok";
-            done.textContent = "Done. Review the results below, you approve everything before it is sent.";
+            done.textContent = L("Done. Review the results below, you approve everything before it is sent.",
+                                 "Listo. Revisa los resultados abajo, tú apruebas todo antes de que se envíe.");
             logBox.appendChild(done);
             showResults(r, requester, where);
             running = false;
-            btn.disabled = false; btn.textContent = "Run my agent again";
+            btn.disabled = false; btn.textContent = runBtnText();
             $("statusDot").className = "dot";
-            $("statusText").textContent = "Ready";
+            $("statusText").textContent = L("Ready", "Listo");
             $("orb").classList.remove("working");
           }, delay);
         }
@@ -698,48 +990,58 @@
     });
   });
 
-  function showResults(r, requester, where){
-    lastResult = r;
-    handled += 1;
-    $("sessionStats").textContent = handled + (handled === 1 ? " ticket" : " tickets") + " handled this session";
-
+  function renderResults(r, requester, where, keepEditedReply){
+    var es = config.lang === "es";
     var box = $("priorityBox");
     box.className = "priority p" + r.priority;
-    $("priorityValue").textContent = r.pLabel;
-    $("priorityWhy").textContent = "Because " + r.reasons.join("; ") + ".";
-    $("factCategory").textContent = r.cat.label;
-    $("factCategorySub").textContent = r.cat.sub + ". " + r.confidence + ".";
-    $("factScope").textContent = r.scope.label;
-    $("factScopeSub").textContent = r.scope.sub;
-    $("factMood").textContent = r.mood;
-    $("factMoodSub").textContent = r.moodSub;
-    $("factSla").textContent = r.sla;
-    $("factSlaSub").textContent = r.slaSub;
-    $("summaryText").textContent = r.summary;
+    $("priorityValue").textContent = r.pLabel[config.lang];
+    $("priorityWhy").textContent = L("Because ", "Porque ") + reasonsText(r) + ".";
+    $("factCategory").textContent = es ? r.cat.labelEs : r.cat.label;
+    $("factCategorySub").textContent = (es ? r.cat.subEs : r.cat.sub) + ". " + r.confidence[config.lang] + ".";
+    $("factScope").textContent = es ? r.scope.labelEs : r.scope.label;
+    $("factScopeSub").textContent = es ? r.scope.subEs : r.scope.sub;
+    $("factMood").textContent = r.mood[config.lang];
+    $("factMoodSub").textContent = r.moodSub[config.lang];
+    $("factSla").textContent = es ? r.slaEs : r.sla;
+    $("factSlaSub").textContent = es ? r.slaSubEs : r.slaSub;
+    $("summaryText").textContent = r.summary[config.lang];
 
     var esc = $("escalateBox");
     esc.className = "escalate show " + (r.escalate ? "yes" : "no");
     esc.textContent = r.escalate
-      ? "Escalate this ticket, because " + r.escalateWhy + "."
-      : "No escalation needed. This stays with Tier 1, with you.";
+      ? L("Escalate this ticket, because " + r.escalateWhy.en + ".",
+          "Escala este ticket, porque " + r.escalateWhy.es + ".")
+      : L("No escalation needed. This stays with Tier 1, with you.",
+          "No hay que escalar. Esto se queda en el Nivel 1, contigo.");
 
     var check = $("checkList"); check.innerHTML = "";
-    r.cat.steps.forEach(function(s){
+    (es ? r.cat.stepsEs : r.cat.steps).forEach(function(s){
       var li = document.createElement("li"); li.textContent = s; check.appendChild(li);
     });
 
     var ask = $("askList"); ask.innerHTML = "";
     r.missing.forEach(function(m){
-      var li = document.createElement("li"); li.textContent = m.q; ask.appendChild(li);
+      var li = document.createElement("li"); li.textContent = es ? m.qEs : m.q; ask.appendChild(li);
     });
     $("askEmpty").style.display = r.missing.length ? "none" : "block";
 
-    $("replyText").value = draftReply(r);
+    /* A reply the user already edited by hand is never overwritten. */
+    if(!keepEditedReply || $("replyText").value === lastGeneratedReply || !$("replyText").value){
+      lastGeneratedReply = draftReply(r);
+      $("replyText").value = lastGeneratedReply;
+    }
     $("noteText").value = internalNote(r, requester, where);
     $("replyFeedback").textContent = "";
 
     $("results").classList.add("show");
     $("replyCard").classList.add("show");
+  }
+
+  function showResults(r, requester, where){
+    lastResult = r;
+    handled += 1;
+    $("sessionStats").textContent = statsText();
+    renderResults(r, requester, where, false);
     $("results").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   }
 
@@ -754,7 +1056,8 @@
       ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
       document.body.appendChild(ta); ta.select();
       try { document.execCommand("copy"); done(); }
-      catch(e){ feedbackEl.textContent = "Copy did not work here. Select the text and copy it manually."; }
+      catch(e){ feedbackEl.textContent = L("Copy did not work here. Select the text and copy it manually.",
+                                          "Copiar no funcionó aquí. Selecciona el texto y cópialo manualmente."); }
       document.body.removeChild(ta);
     }
   }
@@ -769,28 +1072,52 @@
   }
 
   $("copyReply").addEventListener("click", function(){
-    copyText($("replyText").value, $("replyFeedback"), "Reply copied. Paste it into your ticket system when you are happy with it.");
+    copyText($("replyText").value, $("replyFeedback"),
+      L("Reply copied. Paste it into your ticket system when you are happy with it.",
+        "Respuesta copiada. Pégala en tu sistema de tickets cuando te guste como quedó."));
   });
   $("downloadReply").addEventListener("click", function(){
     download("ticket-reply.txt", $("replyText").value);
-    $("replyFeedback").textContent = "Reply downloaded as ticket-reply.txt.";
+    $("replyFeedback").textContent = L("Reply downloaded as ticket-reply.txt.",
+                                       "Respuesta descargada como ticket-reply.txt.");
   });
   $("copyNote").addEventListener("click", function(){
-    copyText($("noteText").value, $("replyFeedback"), "Internal note copied.");
+    copyText($("noteText").value, $("replyFeedback"),
+      L("Internal note copied.", "Nota interna copiada."));
   });
 
   function configText(){
     var agent = $("agentName").value.trim() || "Gadgi";
+    var yesNo = function(v){ return v ? L("yes", "sí") : "no"; };
+    if(config.lang === "es") return [
+      "MI AGENTE DE TICKETS, GADGI",
+      "Nombre: " + agent,
+      "Tu nombre: " + ($("signOff").value.trim() || "Soporte de IT"),
+      "Tono de la respuesta: " + toneLabel(),
+      "Idioma: español",
+      "Pedir los detalles que faltan: " + yesNo(config.ask),
+      "Incluir primeros pasos para probar: " + yesNo(config.steps),
+      "Escalar los tickets de seguridad: " + yesNo(config.escalateSecurity),
+      "Escalar cuando afecta a muchas personas: " + yesNo(config.escalateMany),
+      "Palabras urgentes: " + $("urgentWords").value.trim(),
+      "",
+      "CÓMO TRABAJA MI AGENTE",
+      "1. Leer el ticket, quién lo envió y la ubicación.",
+      "2. Pensar con mis reglas para poner categoría, alcance, estado de ánimo y prioridad.",
+      "3. Actuar redactando un resumen, una lista de pasos y una respuesta.",
+      "4. Revisar sus límites y escalar cuando mis reglas lo digan.",
+      "Una persona siempre aprueba la respuesta antes de que se envíe."
+    ].join("\n");
     return [
       "MY TICKET AGENT, GADGI",
       "Name: " + agent,
       "Your name: " + ($("signOff").value.trim() || "IT Support"),
-      "Reply tone: " + config.tone,
-      "Reply language: " + (config.lang === "es" ? "Spanish" : "English"),
-      "Ask for missing details: " + (config.ask ? "yes" : "no"),
-      "Include first steps to try: " + (config.steps ? "yes" : "no"),
-      "Escalate security tickets: " + (config.escalateSecurity ? "yes" : "no"),
-      "Escalate when many people are affected: " + (config.escalateMany ? "yes" : "no"),
+      "Reply tone: " + toneLabel(),
+      "Language: English",
+      "Ask for missing details: " + yesNo(config.ask),
+      "Include first steps to try: " + yesNo(config.steps),
+      "Escalate security tickets: " + yesNo(config.escalateSecurity),
+      "Escalate when many people are affected: " + yesNo(config.escalateMany),
       "Urgent words: " + $("urgentWords").value.trim(),
       "",
       "HOW MY AGENT WORKS",
@@ -803,10 +1130,12 @@
   }
   $("downloadConfig").addEventListener("click", function(){
     download("my-ticket-agent-rules.txt", configText());
-    $("configFeedback").textContent = "Your agent rules were downloaded. They are yours to keep and reuse anywhere.";
+    $("configFeedback").textContent = L("Your agent rules were downloaded. They are yours to keep and reuse anywhere.",
+                                        "Las reglas de tu agente se descargaron. Son tuyas para guardarlas y usarlas donde quieras.");
   });
   $("copyConfig").addEventListener("click", function(){
-    copyText(configText(), $("configFeedback"), "Your agent rules were copied.");
+    copyText(configText(), $("configFeedback"),
+      L("Your agent rules were copied.", "Las reglas de tu agente se copiaron."));
   });
 })();
 </script>
